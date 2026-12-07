@@ -1,27 +1,24 @@
 # Releases and the versions they tie together
 
 Four things are versioned separately and pinned to each other: this
-repository (the factory), the dataset and heads releases on the Hugging Face
-Hub, the signed student bundles on Painted Wolf's download host, and Painted
-Wolf Code, which ships the heads and the student pins and holds the trainers.
-Every link is a pin a machine can check, written where the thing that depends
-on it lives.
+repository, the dataset and heads releases on the Hugging Face Hub, the signed
+student bundles on Painted Wolf's download host, and Painted Wolf Code. Every
+link is a pin a machine can check, written where the dependent thing lives.
 
 | From | To | Where the pin lives |
 |---|---|---|
-| Painted Wolf Code | the heads it ships, and the dataset and factory behind them | `lycaon/config/packs/painted-wolf/platform/host/decision-release.json`: `release`, each head's sha256, and `source` (`heads` and `dataset` as Hub repository, tag, and revision; `factory` as this repository, tag, and commit) |
+| Painted Wolf Code | the heads it ships, and the dataset and factory behind them | `lycaon/config/packs/painted-wolf/platform/host/decision-release.json`: each head's sha256, and `source` naming the Hub revisions and this repository's tag and commit |
 | A Bialy release | the code that built it | git tag `<kind>-<version>` here, on the commit that records the release's anchor; `PROVENANCE.json` and the card name the commit (`factory.git_commit`) |
 | A Bialy release | its exact bytes | `releases/<kind>-<version>.json`, the anchor: the sha256 of the release's `SHA256SUMS` |
 | A Bialy release | Painted Wolf Code | `engine_commit` (heads) and the recipe's `lycaon_commit` (dataset): the Painted Wolf Code commit the sessions ran on and the heads trained with |
 | A Hub release | its version | a Hub tag named after the version, pushed by `bialy publish` |
-| Painted Wolf Code | the student bundles it offers | `lycaon/internal/llm/providers/nativegen/release-pins.json`: per published size and device, the model, revision, manifest sha256 and total bytes |
-| A campaign | the bundles it published | `releases/students-<campaign>.json`: each published size's bundle revisions and manifest digests, and each unpublished size with the conditions it missed |
-| A student bundle | its bytes | its signed `manifest.json`, which binds the model, device, revision, file names, sizes and sha256s |
+| Painted Wolf Code | the student bundles it offers | `lycaon/internal/llm/providers/nativegen/release-pins.json`: per size and device, the revision and manifest sha256 |
+| A campaign | the bundles it published | `releases/students-<campaign>.json` |
+| A student bundle | its bytes | its signed `manifest.json` |
 
-So from a Painted Wolf Code build, `decision-release.json` names the Hub
-revisions it downloads and the Bialy tag that made them, and `release-pins.json`
-names the student bundles it may download; from a Bialy tag, the release's
-provenance names the Painted Wolf Code commit it trained against.
+So a Painted Wolf Code build names the Hub revisions, Bialy tag and student
+bundles it uses, and a Bialy tag's provenance names the Painted Wolf Code
+commit it trained against.
 
 ## Making a release keeps the chain
 
@@ -33,20 +30,16 @@ provenance names the Painted Wolf Code commit it trained against.
    upload with the version. A tag that already names other code is refused:
    a released version is never re-made.
 3. A heads release is one qualified selector policy: its `policy.json` binds the
-   three heads' sha256s, the backbone, the option vocabulary the turn-load head
-   was trained with (`preload`), and the thresholds. Painted Wolf Code adopts it
-   whole with `scripts/bialy/adopt_heads.py --policy policy.json`, which writes
-   the pins and that vocabulary into `decision-release.json`, `source` from the
-   Hub tags and the Bialy tag, and the thresholds into `decisions.yaml`. Its
-   staging refuses a manifest whose source is incomplete, and CI downloads the
-   heads from `source.heads`.
-4. Students are collected on the adopted commit and each size is decided on
-   its own (`docs/running.md`, "After a full campaign"). Every published size
-   is signed and uploaded with Painted Wolf Code's
-   `scripts/generation/publish_bundle.py`, whose `--print-pin` output is the
-   entry for `release-pins.json`; `bialy campaign record` writes
-   `releases/students-<campaign>.json`. Uploads are immutable: the same bytes
-   are accepted again, different bytes for a published revision are refused.
+   three heads' sha256s, the backbone, the turn-load option vocabulary and the
+   thresholds. Painted Wolf Code adopts it whole with
+   `scripts/bialy/adopt_heads.py`, which writes the pins, vocabulary and
+   `source` into `decision-release.json` and the thresholds into
+   `decisions.yaml`. Nothing is retuned.
+4. Students are collected on the adopted commit, and each size is decided on
+   its own (`docs/running.md`, "After a full campaign"). A published size is
+   uploaded immutably with Painted Wolf Code's
+   `scripts/generation/publish_bundle.py`, whose `--print-pin` output becomes
+   its `release-pins.json` entry.
 5. Add the release, and the Painted Wolf Code versions that ship it, to the
    ledger below.
 
@@ -54,12 +47,9 @@ provenance names the Painted Wolf Code commit it trained against.
 
 Check out the tag the release names, and Painted Wolf Code at its
 `engine_commit` (heads) or recipe `lycaon_commit` (dataset). Fetch the dataset
-from the Hub at the revision `source.dataset` pins, or rebuild it with
-`bialy run` from the tag; sessions are sampled, so a rebuild reproduces the
-process rather than the bytes (`docs/verify.md`). Heads are fitted, qualified
-and packaged by the selector (`bialy run`'s `train`, `evaluate` and
-`release_heads` stages, or a campaign's selector segment), and `bialy verify`
-checks a release's bytes against its anchor.
+at the revision `source.dataset` pins, or rebuild it from the tag; sessions are
+sampled, so a rebuild reproduces the process rather than the bytes
+([verify.md](verify.md)).
 
 ## Ledger
 
@@ -86,9 +76,7 @@ names the commit that built it.
 
 ### Students
 
-Each campaign's `releases/students-<campaign>.json` is the record of its
-bundles. List each campaign here with the sizes it published and the Painted
-Wolf Code versions that pin them.
+List each campaign's `releases/students-<campaign>.json` here.
 
 | Campaign | Record | Sizes published | Trained with Painted Wolf Code | Shipped in Painted Wolf Code |
 |---|---|---|---|---|

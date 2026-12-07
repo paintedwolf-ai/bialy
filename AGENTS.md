@@ -1,8 +1,9 @@
 # Bialy — agent policy
 
-**Bialy** is the open dataset factory for the decision heads in Painted Wolf
-Code: it writes requests, drives them through sandboxed Painted Wolf Code
-sidecars, judges the resulting rows, and releases datasets and heads. Start at
+**Bialy** is the factory for Painted Wolf Code's decision heads and local
+models: it writes requests, drives them through sandboxed Painted Wolf Code
+sidecars, judges the resulting rows, releases datasets and heads, and trains
+the local model sizes from one student collection. Start at
 [`README.md`](README.md); why each default is what it is lives in
 [`docs/running.md`](docs/running.md), and how releases, tags, Hub revisions,
 and Painted Wolf Code versions pin each other in
