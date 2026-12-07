@@ -16,13 +16,10 @@ uv run bialy fetch dataset --version v1 --out dataset-v1
 uv run bialy verify dataset --release dataset-v1
 ```
 
-Every file matches `SHA256SUMS`, the release is complete, and the card
-carries its Hub metadata. `SHA256SUMS` itself matches the release's anchor:
-`releases/dataset-v1.json` in this repository, committed when the release was
-built. Anything inside a release can be rewritten and checksummed again by
-whoever holds a copy; the anchor cannot, so a mirrored or re-uploaded copy that
-was changed fails here. Clone this repository from its canonical home, and
-check a signed tag if you want the anchor's own history vouched for.
+Every file matches `SHA256SUMS`, and `SHA256SUMS` matches the release's
+anchor, `releases/dataset-v1.json` in this repository. Anyone holding a copy
+can rewrite and re-checksum a release, but not the anchor, so a changed mirror
+fails here.
 
 ## 2. Every number is recounted from the rows (seconds, offline)
 
@@ -32,26 +29,19 @@ uv run bialy audit dataset --release dataset-v1
 
 `audit` recomputes, from the rows alone:
 
-- **Shape.** Every row matches the release's own `row.schema.json`, the schema
-  the Painted Wolf Code commit named in `PROVENANCE.json` exported the rows
-  with (`pw-decide-row/2` for rows exported today; a release keeps the version
-  it was written with).
+- **Shape.** Every row matches the release's own `row.schema.json`.
 - **Statistics.** Rows, hosts, languages, partial turns, prompt groups, and
   workspaces per split, compared with `PROVENANCE.json` and the card.
 - **No leakage.** No prompt group (a request and its near-duplicates) appears
   in two splits, every held-out workspace (a repository, or a greenfield
   stack) appears only in the test split, and every row sits in the partition
-  its task holds in the release's `ancestry.json`, whose hash
-  `PROVENANCE.json` names. Validation and test numbers therefore measure
-  requests, codebases, and toolchains the heads never saw. The held-out
-  workspaces come from the anchor, and `PROVENANCE.json` must name the same
-  ones. Releases cut before `ancestry.json` existed carry no development split
-  and are checked without it.
+  its task holds in the release's `ancestry.json`. The held-out workspaces come
+  from the anchor. Releases cut before `ancestry.json` existed are checked
+  without it.
 - **Tasks.** Every row comes from a task `tasks.jsonl` lists, and the task
   outcomes match `PROVENANCE.json`; `tasks.jsonl` is what a rebuild drives.
-- **Judge agreement.** The quadratic-weighted kappa between the two reviewer
-  slots, recomputed from `agreement.jsonl`, the second-judge sample the
-  release ships, and compared with what the card states.
+- **Judge agreement.** The weighted kappa between the two judges, recomputed
+  from the shipped second-judge sample.
 
 It exits non-zero and names the first claim it cannot reproduce.
 
@@ -66,10 +56,9 @@ uv run bialy audit dataset --release dataset-v1 \
   --rejudge 50 --endpoint http://127.0.0.1:8000/v1 --model gemma-4-26b-a4b-it
 ```
 
-The re-judge uses the release's own `corpus.json` for the card texts, the
-judge's exact prompt, the same seeded candidate order, and greedy decoding,
-and reports how often each released score is reproduced (exactly, and as a
-weighted kappa). Scores from a different server or quantization can differ
+The re-judge uses the release's card texts, the judge's exact prompt, the same
+seeded candidate order and greedy decoding, and reports how often each score
+is reproduced. Scores from a different server or quantization can differ
 slightly; a large gap is worth a *Data problem* report.
 
 ## 4. The heads' results reproduce (CPU)
@@ -87,19 +76,23 @@ uv run bialy audit heads --release heads-v1 --dataset dataset-v1 --lycaon <check
   --engine-bin <dir>/bialy --checkpoint <installed laya-multilingual checkpoint>
 ```
 
-The audit starts the engine with the release's three heads and the head budget
-the release's catalog declares, and replays with that catalog's thresholds, so
-it measures what the release measured. Every headline metric (tool precision,
-recall, F1) must match the shipped report within 0.01; the engine is
-deterministic, and the tolerance absorbs floating-point differences between
-CPU and the GPU or Apple silicon the report was made on.
+The audit replays with the release's three heads, head budget and thresholds,
+so it measures what the release measured. Every headline metric must match the
+shipped report within 0.01, which absorbs floating-point differences between
+devices.
+
+## 5. A student bundle is the one published (seconds, offline)
+
+A local model bundle's signed `manifest.json` binds its files, sizes and
+sha256s, and `releases/students-<campaign>.json` records each published
+manifest's sha256. Compare a downloaded manifest with that record, then each
+file with the manifest. Painted Wolf Code checks its compiled-in pin, then the
+signature, before it loads any weights.
 
 ## What this cannot check
 
-Sessions are sampled, so no one can regenerate the exact rows. What a rebuild
-reproduces is the process: the same pinned models, workspaces, tasks, and
-engine build, with this repository at the tag the release names, as its
-`PROVENANCE.json` recipe records them.
-Steps 1–4 establish that the released rows are internally consistent, that
-the judge scores reproduce, and that the published results follow from the
-released heads and rows.
+Sessions are sampled, so no one can regenerate the exact rows; a rebuild
+reproduces the process that `PROVENANCE.json` records. Steps 1–5 establish
+that the rows are consistent, the judge scores reproduce, the published
+results follow from the released heads and rows, and a student bundle is the
+one its campaign published.
