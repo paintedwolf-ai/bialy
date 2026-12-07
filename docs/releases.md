@@ -1,10 +1,11 @@
 # Releases and the versions they tie together
 
-Three things are versioned separately and pinned to each other: this
-repository (the factory that makes datasets and heads), the dataset and heads
-releases on the Hugging Face Hub, and Painted Wolf Code, which ships heads and
-trains them. Every link is a pin a machine can check, written where the thing
-that depends on it lives.
+Four things are versioned separately and pinned to each other: this
+repository (the factory), the dataset and heads releases on the Hugging Face
+Hub, the signed student bundles on Painted Wolf's download host, and Painted
+Wolf Code, which ships the heads and the student pins and holds the trainers.
+Every link is a pin a machine can check, written where the thing that depends
+on it lives.
 
 | From | To | Where the pin lives |
 |---|---|---|
@@ -13,10 +14,14 @@ that depends on it lives.
 | A Bialy release | its exact bytes | `releases/<kind>-<version>.json`, the anchor: the sha256 of the release's `SHA256SUMS` |
 | A Bialy release | Painted Wolf Code | `engine_commit` (heads) and the recipe's `lycaon_commit` (dataset): the Painted Wolf Code commit the sessions ran on and the heads trained with |
 | A Hub release | its version | a Hub tag named after the version, pushed by `bialy publish` |
+| Painted Wolf Code | the student bundles it offers | `lycaon/internal/llm/providers/nativegen/release-pins.json`: per published size and device, the model, revision, manifest sha256 and total bytes |
+| A campaign | the bundles it published | `releases/students-<campaign>.json`: each published size's bundle revisions and manifest digests, and each unpublished size with the conditions it missed |
+| A student bundle | its bytes | its signed `manifest.json`, which binds the model, device, revision, file names, sizes and sha256s |
 
 So from a Painted Wolf Code build, `decision-release.json` names the Hub
-revisions it downloads and the Bialy tag that made them; from a Bialy tag, the
-release's provenance names the Painted Wolf Code commit it trained against.
+revisions it downloads and the Bialy tag that made them, and `release-pins.json`
+names the student bundles it may download; from a Bialy tag, the release's
+provenance names the Painted Wolf Code commit it trained against.
 
 ## Making a release keeps the chain
 
@@ -35,8 +40,15 @@ release's provenance names the Painted Wolf Code commit it trained against.
    Hub tags and the Bialy tag, and the thresholds into `decisions.yaml`. Its
    staging refuses a manifest whose source is incomplete, and CI downloads the
    heads from `source.heads`.
-4. Add the release, and the Painted Wolf Code versions that ship it, to the
-   table below.
+4. Students are collected on the adopted commit and each size is decided on
+   its own (`docs/running.md`, "After a full campaign"). Every published size
+   is signed and uploaded with Painted Wolf Code's
+   `scripts/generation/publish_bundle.py`, whose `--print-pin` output is the
+   entry for `release-pins.json`; `bialy campaign record` writes
+   `releases/students-<campaign>.json`. Uploads are immutable: the same bytes
+   are accepted again, different bytes for a published revision are refused.
+5. Add the release, and the Painted Wolf Code versions that ship it, to the
+   ledger below.
 
 ## Reproducing a release
 
@@ -67,9 +79,16 @@ checks a release's bytes against its anchor.
 | open1-b5-e4-bialy | `dataset-open1-b5-e4-bialy` (71b7752) | `open1-b5-e4-bialy` (24918f78) | open1-b5-e4, renamed |
 | open1-b5-e4 | `dataset-open1-b5-e4` (71b7752) | not on the `bialy-dataset` Hub repository; published before the rename | |
 
-The open1 releases were made before releases were tagged and before this
-repository's history was flattened into "Initial Bialy release". Their tags
-point at the first commit on `main` that records their anchors, which carries
-the code as it stood when the history was flattened, not necessarily the exact
-commit that built them; their provenance does not name a factory commit.
-Releases from here on name the commit that built them.
+The open1 releases predate release tags. Their tags point at the first commit
+on `main` that records their anchors, which is not necessarily the commit that
+built them, and their provenance names no factory commit. Every later release
+names the commit that built it.
+
+### Students
+
+Each campaign's `releases/students-<campaign>.json` is the record of its
+bundles. List each campaign here with the sizes it published and the Painted
+Wolf Code versions that pin them.
+
+| Campaign | Record | Sizes published | Trained with Painted Wolf Code | Shipped in Painted Wolf Code |
+|---|---|---|---|---|

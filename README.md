@@ -1,9 +1,15 @@
 # Bialy
 
-The open dataset factory for Bialy, the tuned local decision
-engine in Painted Wolf Code. It
-writes realistic developer requests, both for work in pinned public
-repositories and for new projects started from an empty directory, drives
+The factory behind the two kinds of local model in Painted Wolf Code: Bialy,
+the tuned decision engine, and the local models people can run instead of a
+hosted provider. For Bialy it makes the open dataset and one selector policy:
+three heads and their thresholds, qualified and released together. For the
+local models it runs one student collection, then trains, exports and
+evaluates up to three sizes from it (see [Local models](#local-models)).
+
+For the dataset it writes realistic developer requests, both for work in
+pinned public repositories and for new projects started from an empty
+directory, drives
 them through sandboxed Painted Wolf Code sidecars with open-weights models,
 exports every turn decision as a training row, has an open-weights judge
 score skill and tool cards, and splits the result into train, validation, and
@@ -101,7 +107,30 @@ of any head and every loadable tool a turn uses arrives through a
 (`--pilot`): its needs are the tools a live head missed, which is exactly what
 the rank head ranks in production.
 
-## Custom-model training rows
+## Local models
+
+The factory trains three local model sizes, each a LoRA SFT student trained
+from the same collection. Painted Wolf Code offers each size that passes its
+own go/no-go:
+
+| Size | Base model | Bundle |
+|---|---|---|
+| Small | Gemma 4 E4B | `gemma4-e4b-paintedwolf` |
+| Medium | Gemma 4 12B | `gemma4-12b-paintedwolf` |
+| Large | Meta Muse Glimmer 30B, reasoning on | `glimmer-30b-paintedwolf` |
+
+A full campaign (`bialy campaign`) first qualifies and releases the selector
+policy, waits for Painted Wolf Code to adopt it, and then collects student
+episodes once on the adopted commit. Every size trains from those rows, is
+exported for MLX on Apple silicon and for llama.cpp on Vulkan, and is evaluated
+against its stock base. The operator decides each size on its own: a size
+whose exports, load probes and evaluation all pass is signed and published to
+Painted Wolf's download host, and Painted Wolf Code pins it. A size that fails
+gets no pin, and the others still ship. Student bundles never go to the
+Hugging Face Hub. [docs/running.md](docs/running.md) explains the recipe, the
+machines and the go/no-go.
+
+### Custom-model training rows
 
 Custom-model training data comes from campaign episodes (`bialy campaign`): each graded, reviewed episode is exported by the pinned
 host as a bundle, the host's `scripts/bialy/custom_model/collect.py` turns its
@@ -123,9 +152,8 @@ the capture path in preflight. Declare a unique `epoch` and the full
 `host_commit` matching the clean checkout. The pinned runner image states its
 training contract (`lycaon-debug eval training-contract`), whose digest binds
 the run; bialy never reads host storage. Changed inputs require a new run name.
-The existing Bialy training and release pipeline produces the decision heads;
-custom-model training is a separate consumer that runs the host repository's
-implementations.
+The decision heads come from the selector; student training runs the host
+repository's implementations.
 
 A consumer-GPU server launched outside the factory is a model with
 `serve.external` in `models.yaml`: `model` (the alias the server advertises on
@@ -319,10 +347,10 @@ sample again with a pinned judge on one GPU, and `bialy audit heads` to
 replay the heads on a CPU and compare with their model card. See
 [docs/verify.md](docs/verify.md).
 
-The historical `open1-b5-e4` bundles have separate per-head configurations
-and archived evaluation formats. Their cards describe the supported checks;
-the generic dataset and heads audit commands do not establish their validity.
-Checksum verification establishes artifact identity, not model quality.
+The `open1-b5-e4` releases (and their renamed `open1-b5-e4-bialy` revision)
+keep their own per-head configurations and evaluation formats; their cards describe the checks that apply, and the generic audit
+commands do not establish their validity. Checksum verification establishes
+artifact identity, not model quality.
 
 ## Development
 
@@ -342,31 +370,22 @@ or trains: those need GPUs and hours, and run on a GPU host by hand.
 
 ## Publishing
 
-Releases go to Hugging Face, named in `config/hub.yaml`: the dataset to a
-dataset repository and the heads to a model repository. Each card identifies
-the evidence it includes and its acceptance limitations. This repository
-holds the factory code, documentation, and checksum anchors in `releases/`.
-Large release bundles and private preparation inputs stay in ignored `dist/`.
+Dataset and heads releases go to Hugging Face, named in `config/hub.yaml`: the
+dataset to a dataset repository and the heads to a model repository. Student
+bundles go to Painted Wolf's download host instead
+([Local models](#local-models)). Each card identifies the evidence it includes
+and its acceptance limitations. This repository holds the factory code,
+documentation, and checksum anchors in `releases/`. Release bundles and
+private preparation inputs stay in ignored `dist/`.
 
-The prepared `open1-b5-e4` dataset includes the B5/E4 training inputs, original
-code-rank candidate inputs, generated tasks, sanitized conversation exports,
-historical trainer snapshots, licenses, and source-to-release hashes. Its
-overlapping snapshots are preserved separately, not merged into new splits.
-The model bundle retains the selected weights unchanged. B5's validation
-selection and E4's historical acceptance do not establish current-policy
-acceptance; E4's historical common-skill criterion failed.
+The `open1-b5-e4` releases predate the standard format and are published as
+prepared, not rebuilt with the commands below. The heads repository is
+`paintedwolfcode/bialy` and the dataset repository
+`paintedwolfcode/bialy-dataset`.
 
-The Bialy-branded package revision is `open1-b5-e4-bialy`, with separate
-dataset and heads anchors in `releases/`. It preserves the `open1-b5-e4`
-model identity, weights, and training inputs. The model destination is
-`paintedwolfcode/bialy`; the dataset is `paintedwolfcode/bialy-dataset`.
-
-Commit the reviewed checksum anchors before uploading either bundle. Publish
-the dataset and model as separate Hub repositories, verify their tagged
-contents, then make them public when ready. Preparation does not upload them.
-The commands below illustrate the standard release workflow; use the
-prepared historical bundle directly instead of rebuilding it with the
-generic release commands.
+Commit the reviewed checksum anchors before uploading either release. Publish
+the dataset and heads as separate Hub repositories, verify their tagged
+contents, then make them public. Preparation uploads nothing.
 
 ```bash
 bialy release-heads --selector runs/pass1/selector --version v1 --dataset-version v1 --engine-commit <sha> --out dist/heads-v1

@@ -94,12 +94,23 @@ recall, F1) must match the shipped report within 0.01; the engine is
 deterministic, and the tolerance absorbs floating-point differences between
 CPU and the GPU or Apple silicon the report was made on.
 
+## 5. A student bundle is the one published (seconds, offline)
+
+A local model bundle's `manifest.json` carries an Ed25519 signature over the
+model, device, revision, file names, sizes and sha256s, and
+`releases/students-<campaign>.json` in this repository records each published
+manifest's sha256. Compare the sha256 of a downloaded `manifest.json` with that
+record, then each file with the manifest. Painted Wolf Code makes the same
+checks before it loads any weights: the pin compiled into the app
+(`release-pins.json`) first, then the signature.
+
 ## What this cannot check
 
 Sessions are sampled, so no one can regenerate the exact rows. What a rebuild
 reproduces is the process: the same pinned models, workspaces, tasks, and
 engine build, with this repository at the tag the release names, as its
 `PROVENANCE.json` recipe records them.
-Steps 1–4 establish that the released rows are internally consistent, that
-the judge scores reproduce, and that the published results follow from the
-released heads and rows.
+Steps 1–5 establish that the released rows are internally consistent, that
+the judge scores reproduce, that the published results follow from the
+released heads and rows, and that a student bundle is the one its campaign
+published.

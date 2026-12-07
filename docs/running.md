@@ -173,8 +173,8 @@ after a student result, and a focus with no verified success stops the campaign
 as `teachers_unqualified`. The pilot measures two attempts per development task,
 retains every outcome, collects whole qualified episodes, exports an
 unchanged baseline, trains, exports the
-adapter result, and drives paired host evaluations with thinking off. Its result
-separates pipeline completion from behavioral success and never qualifies a model
+adapter result, and drives paired host evaluations at each size's reasoning
+setting. Its result separates pipeline completion from behavioral success and never qualifies a model
 for promotion. The multi-turn probe does not establish long-context behavior.
 
 A full campaign trains its decision heads before it collects student episodes,
@@ -226,12 +226,11 @@ The bars are floors, in `config/campaign/selector.yaml`:
 | code-rank | `pairs` | 100 | requests measured over the development repositories; fewer is too little support to read a gain from |
 | code-rank | `mrr_gain` | 0.01 | the blended order's mean reciprocal rank of the requested code unit, less the text-match order's |
 
-The two code-rank floors are not measured targets. No campaign has yet measured
-code-rank this way, so they state only the least that qualifies: enough pairs
-for the gain to mean something, and a blended order that ranks the requested
-unit higher than text matching alone, which is what the host does with the
-engine off. Raise them once a campaign's development numbers show what a good
-head reaches.
+The two code-rank floors are not targets measured from a campaign. They state
+only the least that qualifies: enough pairs for the gain to mean something, and
+a blended order that ranks the requested unit higher than text matching alone,
+which is what the host does with the engine off. Raise them when a campaign's
+development numbers show what a good head reaches.
 
 Under `P0`, one training variant in ten is collected with the engine off as a
 planned fallback, and the evaluation plan records the rate.
@@ -252,7 +251,8 @@ The evaluation plan freezes `config/campaign/evaluation-policy.yaml` into
 `evaluation-policy.json`: the behavioral thresholds, the paired task-clustered
 bootstrap and the planned attempts. No student result is read while that file
 is absent or differs from the plan. Each tier runs fresh base and trained
-sessions on the locked development and held-out tasks with thinking off.
+sessions on the locked development and held-out tasks, at the size's reasoning
+setting: off for Small and Medium, high for Large.
 Held-out results decide its behavioral status and development is reported
 beside them. The campaign result reports `execution_status`, `data_status` and
 each tier's artifact, execution and behavioral status separately, so one tier's
@@ -363,23 +363,35 @@ directory's `health/` subdirectory.
 
 ## Student rendering, recipe and machines
 
+Three sizes are trained, each from a pinned base revision:
+
+| Size | Student key | Base | Bundle | Template | Reasoning |
+|---|---|---|---|---|---|
+| Small | `e4b` | `google/gemma-4-E4B-it` | `gemma4-e4b-paintedwolf` | host's `gemma4-code-v1` | off |
+| Medium | `12b` | `google/gemma-4-12B-it` | `gemma4-12b-paintedwolf` | host's `gemma4-code-v1` | off |
+| Large | `glimmer-30b` | `meta-models/Muse-Glimmer-30B` | `glimmer-30b-paintedwolf` | Glimmer's native template | high |
+
 `config/students.json` is the one owner of how a student is rendered, trained
 and sized. A job plan binds all of it, the trainer records what it ran with, and
 a result that differs is refused.
 
-**Rendering.** Every tier trains and serves in the host's `gemma4-code-v1`
-template, pinned by SHA-256. A job refuses a host checkout whose template has
-another digest and a training result rendered with another template or profile.
-The export embeds that template in the GGUF and the MLX checkpoint. Before an
-evaluation arm takes a request, the host's `serving_check.py` runs against its
-llama.cpp server: the server must serve that template and render the host's
-conversation fixtures, sent as the chat-completions wire carries them, into the
-prompts training rendered. The base arm is the stock weights staged by the host
-with the training tokenizer and template, so the two arms differ in weights
-alone. With the template the stack first landed with, the pinned llama.cpp
-server exited at start (the template raised when rendered with thinking
-enabled), and llama.cpp rewrote tool messages for any Gemma 4 template lacking
-the current official marker, so no trained artifact could have been evaluated.
+**Rendering.** Each size trains, is evaluated and serves in one template,
+pinned by SHA-256. A job refuses a host checkout whose template has another
+digest and a training result rendered with another template or profile. Large
+runs with reasoning on because Glimmer's template has no off switch: it always
+states a reasoning strength, `high` by default, and carries earlier reasoning
+in its own channel. Its stock and tuned evaluations use the same setting, so
+the two arms still differ in weights alone. The bundle name leaves out
+`muse-glimmer`, which Painted Wolf Code's thinking rule for the hosted model
+matches. The export embeds the template in the GGUF and the MLX checkpoint.
+Before an evaluation arm takes a request, the host's `serving_check.py` runs
+against its llama.cpp server: the server must serve that template and render
+the host's conversation fixtures, sent as the chat-completions wire carries
+them, into the prompts training rendered. The base arm is the stock weights
+staged by the host with the training tokenizer and template. The check exists
+because a server can quietly serve something else: llama.cpp rewrites tool
+messages for a Gemma 4 template lacking the current official marker, and a
+template that raises when rendered stops the server at start.
 
 **Export.** The host writes the merged checkpoint's greedy continuation of each
 served fixture, with the top-two logit margin of every step. Each GGUF is then
@@ -392,37 +404,36 @@ by the load probe on Apple silicon, against the same reference.
 **Recipe.** LoRA rank 16 (alpha 32, dropout 0.05) on the language model's
 attention projections; three epochs; AdamW at a peak of 1e-4 with weight decay
 0.01; linear warmup over 5% of updates, cosine decay to 10% of the peak; eight
-rows an update; gradient norm clipped at 1.0. A full campaign collects 64
-training episodes of many model turns each, so an epoch is on the order of a
-hundred updates and a run a few hundred. The earlier recipe (one epoch at a
-constant 2e-5 with single-row updates) sits an order of magnitude under the
-rates LoRA is normally trained at (1e-4 to 2e-4 in the LoRA and QLoRA papers
-and Google's Gemma tuning guides) and its single-row gradients are noisy at any
-rate. Accumulation gives the batch a 65,536-token row cannot have in memory;
-warmup protects the first updates of a zero-initialized adapter, and the decay
+rows an update; gradient norm clipped at 1.0. Training is supervised
+fine-tuning only. A full campaign collects 64 training episodes of many model
+turns each, so an epoch is on the order of a hundred updates and a run a few
+hundred. The rate is the one LoRA is normally trained at (1e-4 to 2e-4 in the
+LoRA and QLoRA papers and Google's Gemma tuning guides); a rate an order of
+magnitude lower, or single-row updates with their noisy gradients, leaves the
+adapter undertrained. Accumulation gives the batch a 65,536-token row cannot
+have in memory; warmup protects the first updates of a zero-initialized adapter, and the decay
 and dropout are there because the data is small and no epoch is selected by
 validation loss. The schedule is a function of the update index, so a resumed
 run continues it exactly.
 
-**Targets.** Each pinned revision keeps its text model under
-`model.language_model`, and the E4B and 26B-A4B revisions carry vision or audio
-towers with projections of the same names. One anchored pattern adapts the
-language model's `q_proj`, `k_proj`, `v_proj` and `o_proj` in every tier; the
-trainer refuses to start unless it matches exactly the declared number of
-modules, none outside the language model: 132, 184 and 115, counted on each
-pinned configuration as the trainer loads it. E4B's eighteen layers that reuse
-an earlier layer's keys and values have no `k_proj` or `v_proj`, and the larger
-two have no `v_proj` in the layers whose keys and values are one projection.
+**Targets.** The recipe adapts the language model's attention projections
+(`q_proj`, `k_proj`, `v_proj` and `o_proj`) in every size, never a vision or
+audio tower that shares their names. The trainer refuses to start unless the
+pattern matches exactly the number of modules `config/students.json` declares
+for that size, counted on its pinned configuration as the trainer loads it, so
+a layout change in a base revision stops a job instead of training a different
+adapter. Layouts differ: E4B's eighteen layers that reuse an earlier layer's
+keys and values have no `k_proj` or `v_proj`, for example.
 
 ## Campaign rehearsal
 
 Before money is spent on a campaign, the `dry-run` profile is run once for each
 tier. It qualifies mechanics only: collection, assembly, training with a pause
 and resume, the export of all three outputs, serving and teardown. Each run needs
-explicit authorization because it rents a GPU. The 26B-A4B run is the first
-evidence that the largest student fits at the declared context on the rented
-machine; if it runs out of memory, treat that as a finding to resolve before the
-campaign, not as a run to retry.
+explicit authorization because it rents a GPU. A size's rehearsal is the
+evidence that it fits at the declared context on the rented machine; if it runs
+out of memory, treat that as a finding to resolve before the campaign, not as a
+run to retry.
 
 Pin one current host `main` commit and check that the checkout, the runner image
 and the plan all name it:
@@ -439,7 +450,7 @@ The campaign's host stage refuses a checkout, image label or exported training
 contract that names any other commit.
 
 Write one configuration per tier with `profile: dry-run`, `students: [e4b]`
-(then `[12b]`, then `[26b-a4b]`), the pinned `host_commit`, `epoch` set to that
+(then `[12b]`, then `[glimmer-30b]`), the pinned `host_commit`, `epoch` set to that
 tier's run name (`rehearsal-e4b`, so the runner image is
 `bialy-runner:rehearsal-e4b-off`), `full_training: remote` and the training
 machine configuration as `remote`. Then, per tier:
@@ -488,7 +499,8 @@ on the held-out split beside the engine-off fallback measured on the same rows,
 and code-rank's blended order on the held-out repositories beside their
 text-match order. It is read once and decides nothing.
 
-When the student segment finishes, each tier is decided on its own:
+When the student segment finishes, each size is decided on its own, and a
+size that fails gets no pin while the others still ship:
 
 ```bash
 bialy campaign decide --run /path/to/plan/run --probes load-probes.json --by NAME
@@ -509,15 +521,13 @@ one carries the probe's own reason, such as `load_probe_mlx_load_failed`. The
 ledger refuses a published bundle whose manifest is not the one its probe
 loaded, and the decision records the device that ran each probe.
 
-**12B and 26B-A4B cannot be published yet.** The host's native runtime loads
-only E4B (`scripts/generation/native_tiers.json` in the host states which tiers
-each backend loads). A campaign still trains, exports and evaluates all three
-tiers, but no load probe of a 12B or 26B-A4B bundle can pass, so their
-decisions are `load_probe_<bundle>_native_runtime_unsupported` or `_missing`
-until the runtime loads them. `bialy campaign plan` prints this for a full
-profile as `unpublishable`, from the planned host checkout. The MLX checkpoint
-has no runtime on the export machine, so its greedy-reference check is the load
-probe on Apple silicon.
+The host's `scripts/generation/native_tiers.json` states which sizes each
+backend loads. A size the planned host checkout cannot load is still trained,
+exported and evaluated, but its decision is
+`load_probe_<bundle>_native_runtime_unsupported`; `bialy campaign plan` prints
+it for a full profile as `unpublishable`. The MLX checkpoint has no runtime on
+the export machine, so its greedy-reference check is the load probe on Apple
+silicon.
 
 `decision.json` records each tier's decision, the conditions it missed, and who
 decided. A second decision must be the same one.
@@ -525,8 +535,10 @@ decided. A second decision must be the same one.
 Prepare and sign each published tier's bundles with `model-bundle prepare` and
 `model-bundle sign` against `release-keys.json`. The signing key stays with the
 operator and never goes on a campaign host. Upload with the host's
-`scripts/generation/publish_bundle.py`, then download each manifest again and
-verify its signature, sizes and digests. Record the publications:
+`scripts/generation/publish_bundle.py` to Painted Wolf's download host, then
+download each manifest again and verify its signature, sizes and digests. Its
+`--print-pin` output is the entry Painted Wolf Code adds to
+`release-pins.json`. Record the publications:
 
 ```bash
 bialy campaign record --run /path/to/plan/run --campaign NAME --publications published.json
@@ -611,9 +623,10 @@ real ambiguity between tools that do the same job.
   the pace. The bridge is a /22, and the configuration refuses more runners
   than it holds. Network setup raises the inotify limits every sidecar needs.
 - The runners' engine payload must carry git, the headless browser, and
-  Opengrep; `fleet image` refuses one without them. Until Opengrep publishes a
-  pinned Linux release, runners use a development build (`run.scanner:
-  candidate`), and a pass meant for release waits for the pin.
+  Opengrep; `fleet image` refuses one without them. Runners carry the
+  checkout's pinned Linux release; a development build (`run.scanner:
+  candidate`) is for testing a scanner change, not for a pass meant for
+  release.
 - Engine-on runners decide turns on the CPU, so the engine-on image raises the
   turn deadlines (`run.engine_on.deadline_ms`, 60 s; at 20 s, 14 of 33 rows
   abstained). `collect_on` refuses a pass whose rows all say the engine was
@@ -719,61 +732,44 @@ machine takes the run with it. The defaults follow from those.
 sends a bid. An interruptible instance costs less, but the
 provider can stop it at any moment, and a run does not move to another machine:
 its job directory, merge and export live on the instance, and only LoRA
-checkpoints are replicated. One preemption late in a 26B-A4B run costs more
+checkpoints are replicated. One preemption late in a Large run costs more
 than the discount saves. `max_price` caps the hourly price of the offer taken, and `download_mbps` is the
 slowest download link an offer may have: the cheapest offer is otherwise often a
-host that cannot pull the image and a 50 GB checkpoint before the wait for it ends.
+host that cannot pull the image and a base checkpoint of tens of gigabytes
+before the wait for it ends.
 A machine whose instance never became reachable is passed over for a week
 (`unreachable.hosts` in the registry), because the same cheapest offer would
 otherwise be taken again. An instance is reached at its own address and mapped
 port, never through the provider's SSH proxy, which every artifact would cross.
 An instance the provider reports as interruptible is refused and destroyed.
 
-**One requirement per tier.** `config/student-requirements.json` states the GPU
+**One requirement per size.** `config/student-requirements.json` states the GPU
 memory, system memory and free disk each tier needs. `python -m
 bialy.student_host preflight --configuration MACHINE.json --student TIER`
 compares a machine configuration with it offline; a remote job runs the same
 check before it rents, then measures the machine itself
 (`train-host/student/machine-preflight.sh`) before any work starts. Disk is the
-sum of what one job leaves on the machine:
+sum of what one job leaves on the machine: the bf16 base checkpoint, the fp32
+merged checkpoint, the F16 GGUF, the Q4_K_M GGUF and MLX exports, and the
+locked environments, llama.cpp build, data and checkpoints. System memory
+covers the fp32 merge, about four bytes per parameter, with room for the
+converter. An 80 GB card reports 79 GiB, so the examples declare 79.
 
-| GiB | E4B | 12B | 26B-A4B |
-|---|---|---|---|
-| Base checkpoint (bf16, measured) | 15 | 22 | 48 |
-| Merged checkpoint (fp32) | 30 | 45 | 96 |
-| F16 GGUF | 15 | 22 | 48 |
-| Q4_K_M GGUF and MLX | 9 | 14 | 28 |
-| Three locked environments, llama.cpp build, data, checkpoints | 36 | 36 | 36 |
-| Sum | 105 | 139 | 256 |
-| Required | 110 | 150 | 280 |
+**GPU memory is measured, not estimated.** A size's GPU requirement is its
+trainer's measured peak for one update on a full-length row (65,536 tokens,
+bfloat16, gradient checkpointing) with 15% headroom. An estimate built from
+the weights, activations and masks came out 14 to 27% low against every
+measured peak, so only a rented rehearsal sets or raises a figure. Measured on
+an H200 (allocated / reserved):
 
-System memory covers the fp32 merge, about four bytes per parameter (30, 45
-and 96 GiB) with room for the converter. An 80 GB card reports 79 GiB, so the
-examples declare 79.
+| Size | Peak GPU memory | Trains on |
+|---|---|---|
+| Small | 64.3 / 70.4 GB | an 80 GB card |
+| Medium | 97.7 / 108.5 GB | an H200 (140 GiB), which `train-host/student/vastai-large-machine.example.json` rents |
 
-**GPU memory at the declared length.** Peak GPU memory of one update on a
-65,536-token row, in bfloat16 with gradient checkpointing, is estimated from the
-pinned configurations as: the weights (2 bytes a parameter); one hidden state
-per layer for the checkpoints; the sliding-window mask and its additive form
-(3 bytes a token pair); the live activations of the layer being differentiated;
-and logits, log-probabilities and their gradient at up to 2,048 completion
-positions.
-
-| Tier | Weights | Checkpoints | Masks | Layer | Logits | Estimate | Required |
-|---|---|---|---|---|---|---|---|
-| E4B | 16.0 GB | 14.1 GB | 12.9 GB | 6.7 GB | 5.4 GB | 55 GB (51 GiB) | 61 GiB |
-| 12B | 23.9 GB | 24.2 GB | 12.9 GB | 10.1 GB | 5.4 GB | 76 GB (71 GiB) | 84 GiB |
-| 26B-A4B | 51.6 GB | 11.1 GB | 12.9 GB | 6.0 GB | 5.4 GB | 87 GB (81 GiB) | 96 GiB |
-
-The requirement is the estimate with 15% headroom, and the student
-specification refuses to load if a requirement falls under it. E4B fits an
-80 GiB card; 12B and 26B-A4B do not at this length and train on an H200
-(140 GiB), which `train-host/student/vastai-large-machine.example.json` rents.
-The estimate assumes an attention kernel that never materializes the
-token-pair matrix (69 GB for E4B's eight heads at this length, twice that for
-the others); the trainer disables the kernel that does, so an unsupported
-configuration fails at the first update. Only a rented run confirms the
-estimate; a tier's figure is raised when a rehearsal shows it short.
+Large's requirement comes from its own rehearsal on the declared machine. The
+trainer disables the attention kernel that materializes the token-pair matrix,
+so a configuration that would need it fails at the first update.
 
 **Images.** The image needs nothing preinstalled beyond `bash` and `apt-get`.
 On a rented machine the preflight installs Git, Python, rsync, CMake, a C++
@@ -822,11 +818,3 @@ Power-off erases `/scratch`, where a pass writes everything, so archive and
 verify each host's data first, replica-only hosts after the last judge and
 training hosts last. Scaleway bills an instance until it is powered off, and
 its volumes and IPs until deleted.
-
-### Compaction head readiness
-
-Compaction runs compare the trained head with the host's deterministic context policy. Repeated calls and file mutations do not establish that an earlier observation is expendable. Labels require structured task outcomes, explicit need, or an independent schema-constrained judge; absence of a later citation is not a negative label.
-
-The future head ranks eligible inline detail. Canonical transcript retention, recovery scope, coverage boundaries, and baseline context fitting remain host responsibilities. Missing or untrained heads use the complete deterministic policy. A release must demonstrate useful retention decisions across receiver windows and verify recovery of necessary material; increased successful recall alone is not a failure.
-
-The compaction head is not trained or enabled by these changes. Dataset experiments must record the Painted Wolf Code commit, source scenario, writer and judge families, receiver and summarizer budgets, failure injection, and recovery outcome. Evaluation includes unavailable and stalled summarizers and sessions longer than any receiver window.
